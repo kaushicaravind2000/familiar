@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ask conversations",
+  "type": "object",
+  "required": ["conversations"],
+  "properties": {
+    "_note": {"type": "string"},
+    "conversations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "turns"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "turns": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["q"],
+              "additionalProperties": false,
+              "properties": {
+                "q": {"type": "string", "minLength": 1},
+                "facts": {"type": "array", "items": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                          "description": "Every group must match; any alternative in a group will do."},
+                "forbid": {"type": "array", "items": {"type": "string"}, "description": "Claims that make the answer wrong."},
+                "gold": {"type": "array", "items": {"type": "string"}, "description": "Files a right answer cites."},
+                "none": {"type": "boolean", "description": "Not in the files: the right answer is 'I couldn't find that'."},
+                "why": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

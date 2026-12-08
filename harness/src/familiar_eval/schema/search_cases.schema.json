@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Search cases",
+  "type": "object",
+  "required": ["queries"],
+  "properties": {
+    "base": {"type": "string", "description": "Folder the expected paths are relative to (Familiar's own files use this)."},
+    "queries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["q", "expect", "tag"],
+        "additionalProperties": false,
+        "properties": {
+          "q": {"type": "string", "minLength": 1},
+          "expect": {"type": "array", "items": {"type": "string", "minLength": 1},
+                     "description": "Files that are right. 'f.pdf#5' a page, 'f.m4a@30-60' seconds, 'f.m4a@seg3' the third part of a recording."},
+          "tag": {"type": "string", "minLength": 1},
+          "absent": {"type": "array", "items": {"type": "string"}, "description": "Files that must not appear."},
+          "id": {"type": "string"},
+          "cluster": {"type": "string", "description": "Cases that share a cluster are not independent (near-duplicates); statistics resample them together."},
+          "modality": {"type": "string", "enum": ["text", "pdf", "office", "image", "audio", "video"]},
+          "why": {"type": "string", "description": "What this case guards against, ideally the bug it came from."}
+        }
+      }
+    }
+  }
+}

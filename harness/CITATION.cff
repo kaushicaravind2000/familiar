@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this harness, please cite it."
+title: "familiar-eval: an evaluation harness for local search and question answering over files"
+type: software
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/kaushicaravind2000/familiar"
+authors:
+  - name: "Familiar contributors"
