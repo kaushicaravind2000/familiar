@@ -3,8 +3,8 @@ import json
 from familiar_eval import report as rpt
 from familiar_eval.cases import CaseError
 from familiar_eval.cli import main
-from familiar_eval.model import AskTrace, Hit
-from familiar_eval.runner import load_trace, run, save_trace, score
+from familiar_eval.model import AskTrace, Hit, SearchTrace
+from familiar_eval.runner import Trace, load_trace, run, save_trace, score
 from familiar_eval.suites import load_suite
 from familiar_eval.systems.base import BaseSystem, Unsupported
 
@@ -139,3 +139,64 @@ def test_helpful_errors(tmp_path, capsys):
     main(["testbed", "build", str(build)])
     assert main(["run", str(build), "--system", "llama-server"]) == 2
     assert "--embed-url" in capsys.readouterr().err
+
+
+def _report(tmp_path, name, digest, search=(), ask=()):
+    meta = {"schema_version": 1, "label": name, "system": {"name": "x"},
+            "suite": {"name": "s", "version": "1", "digest": digest, "params": {}}}
+    p = tmp_path / f"{name}.json"
+    p.write_text(json.dumps({"meta": meta, "search": list(search), "ask": list(ask)}))
+    return str(p)
+
+
+def test_the_gate_fails_closed_on_no_evidence_or_different_suites(tmp_path, capsys):
+    empty_a = _report(tmp_path, "a", "d1")
+    empty_b = _report(tmp_path, "b", "d1")
+    assert main(["gate", empty_a, empty_b]) == 1                   # nothing comparable: not a pass
+    assert "no comparable cases" in capsys.readouterr().out
+    other_suite = _report(tmp_path, "c", "d2")
+    assert main(["gate", empty_a, other_suite]) == 1               # different suites: not comparable
+    assert "different suites" in capsys.readouterr().out
+
+
+def test_scoring_a_trace_against_the_wrong_suite_is_refused(suite):
+    trace = run(Oracle(suite), suite, "o")
+    trace.meta["suite"]["digest"] = "deadbeefdeadbeef"
+    with pytest.raises(CaseError, match="digest"):
+        score(trace, suite)
+    scored = score(trace, suite, verify_digest=False)              # the explicit way past it still works
+    assert any("without verifying" in w for w in scored.meta["score_warnings"])
+
+
+def test_missing_and_extra_cases_are_named_not_silently_dropped(suite):
+    trace = run(Oracle(suite), suite, "o", tags={"exact"})         # a legitimate partial run
+    trace.search["no-such-case"] = SearchTrace("q", [Hit("a", 1.0)])
+    trace.ask.append(AskTrace("nope", 0, "q", "ans"))
+    trace.ask.append(AskTrace(suite.conversations[0].id, 99, "q", "ans"))   # index past the end: no crash
+    scored = score(trace, suite)
+    warnings = "\n".join(scored.meta["score_warnings"])
+    assert "no answer for" in warnings and "search cases" in warnings
+    assert "no-such-case" in warnings and "nope#1" in warnings
+    assert "warning:" in rpt.summary(scored)
+
+
+def test_errors_are_scored_and_counted_in_the_summary(suite):
+    class Flaky(Oracle):
+        def search(self, query):
+            if "gym" in query:
+                raise RuntimeError("server fell over")
+            return super().search(query)
+
+        def ask(self, question, history, conversation, index):
+            raise RuntimeError("chat server fell over")
+    scored = score(run(Flaky(suite), suite), suite)
+    gym = next(x for x in scored.search if x.key == "gym-end")
+    assert gym.scored and gym.reciprocal_rank == 0 and "server fell over" in gym.error
+    assert all(a.scored and not a.correct and a.error for a in scored.ask)
+    text = rpt.summary(scored)
+    assert "errors: 1 search cases and" in text and "scored as zero" in text
+    # And an old report without the error field still loads (the field is additive).
+    old = gym.to_dict()
+    del old["error"]
+    from familiar_eval.scorers import SearchScore
+    assert SearchScore(**old).error is None

@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 from ..cases import Conversation, SearchCase, Turn, dump_conversations, dump_search
-from .base import Suite, manifest_of
+from .base import Suite, manifest_of, write_manifest
 
 SUITE_VERSION = "generated-1"
 
@@ -198,6 +198,5 @@ def build_generated(directory: str | Path, seed: int = 1) -> Suite:
     (root / "cases").mkdir(exist_ok=True)
     (root / "cases/search.json").write_text(json.dumps(dump_search(search), indent=1))
     (root / "cases/conversations.json").write_text(json.dumps(dump_conversations(conversations), indent=1))
-    (root / "MANIFEST.json").write_text(json.dumps(
-        {"suite": "generated", "version": SUITE_VERSION, "seed": seed, "files": manifest}, indent=1, sort_keys=True))
+    write_manifest(root, "generated", SUITE_VERSION, seed, manifest)
     return Suite("generated", SUITE_VERSION, corpus, search, conversations, manifest, {"seed": seed})

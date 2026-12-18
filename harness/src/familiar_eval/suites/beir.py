@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 
 from ..cases import CaseError, SearchCase, dump_search
-from .base import Suite, manifest_of
+from .base import Suite, manifest_of, write_manifest
 
 VERSION = "beir-1"
 
@@ -102,8 +102,7 @@ def build_beir(src: str | Path, out: str | Path, max_docs: int = 2000, max_queri
              for q in chosen]
     (out / "cases/search.json").write_text(json.dumps(dump_search(cases), indent=1))
     manifest = manifest_of(out / "corpus")
-    (out / "MANIFEST.json").write_text(json.dumps(
-        {"suite": f"beir:{src.name}", "version": VERSION, "seed": seed, "files": manifest}, indent=1, sort_keys=True))
+    write_manifest(out, f"beir:{src.name}", VERSION, seed, manifest)
     lock = src.parent / "fetch.lock.json" if (src.parent / "fetch.lock.json").exists() else src / "fetch.lock.json"
     params = {"seed": seed, "split": split}
     if lock.exists():

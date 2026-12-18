@@ -51,6 +51,34 @@ def test_the_checksums_catch_a_changed_file(tmp_path):
     assert load_suite(tmp_path / "t", check=False).name == "generated"
 
 
+def test_the_digest_and_checksums_cover_the_cases_not_just_the_corpus(tmp_path):
+    import json
+    from familiar_eval.cases import SearchCase
+    from familiar_eval.suites.base import Suite
+    built = build_generated(tmp_path / "t", 1)
+    assert load_suite(tmp_path / "t").digest == built.digest      # same suite, read back: same digest
+    # Same corpus manifest, different questions: a different suite, and the digest must say so.
+    other = Suite(built.name, built.version, built.corpus, [SearchCase("different?", ["x"], "t")], [],
+                  built.manifest, {})
+    assert other.digest != built.digest
+    # Editing a case file on disk is caught by verify, like editing a corpus file.
+    p = tmp_path / "t/cases/search.json"
+    data = json.loads(p.read_text())
+    data["queries"][0]["q"] = "tampered question"
+    p.write_text(json.dumps(data))
+    assert "changed: cases/search.json" in verify(tmp_path / "t")
+    from familiar_eval.cases import CaseError
+    with pytest.raises(CaseError, match="does not match"):
+        load_suite(tmp_path / "t")
+    assert load_suite(tmp_path / "t", check=False).digest != built.digest   # --no-verify still sees new cases
+    # A manifest written before cases were checksummed does not pass verification.
+    m = tmp_path / "t/MANIFEST.json"
+    manifest = json.loads(m.read_text())
+    del manifest["cases"]
+    m.write_text(json.dumps(manifest))
+    assert any("does not checksum cases/" in p for p in verify(tmp_path / "t"))
+
+
 def test_a_folder_that_is_not_a_testbed_is_not_overwritten(tmp_path):
     (tmp_path / "mine").mkdir()
     (tmp_path / "mine/important.txt").write_text("keep")

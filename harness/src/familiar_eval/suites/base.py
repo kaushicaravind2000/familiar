@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..cases import Conversation, SearchCase
+from ..cases import Conversation, SearchCase, dump_conversations, dump_search
 
 
 @dataclass
@@ -22,8 +22,12 @@ class Suite:
 
     @property
     def digest(self) -> str:
-        """One hash for the whole corpus: equal digests mean equal files."""
-        blob = json.dumps(self.manifest, sort_keys=True).encode()
+        """One hash for the whole suite: equal digests mean equal corpus files and equal cases. The cases are
+        part of it because the questions and expected answers are half of what a score means; a digest over the
+        corpus alone called two suites the same after every question had been changed."""
+        blob = json.dumps({"files": self.manifest, "search": dump_search(self.search),
+                           "conversations": dump_conversations(self.conversations)},
+                          sort_keys=True).encode()
         return hashlib.sha256(blob).hexdigest()[:16]
 
 
@@ -40,16 +44,39 @@ def manifest_of(corpus: Path) -> dict[str, str]:
             and p.name != "MANIFEST.json"}
 
 
+def cases_manifest(root: Path) -> dict[str, str]:
+    """Checksums of a built testbed's case files, as recorded in its MANIFEST.json."""
+    cases = root / "cases"
+    return {p.name: sha256(p) for p in sorted(cases.glob("*.json"))} if cases.is_dir() else {}
+
+
+def write_manifest(root: Path, suite: str, version: str, seed: int, files: dict[str, str]) -> None:
+    """MANIFEST.json for a built testbed: corpus checksums and case-file checksums, so `verify` covers both."""
+    (root / "MANIFEST.json").write_text(json.dumps(
+        {"suite": suite, "version": version, "seed": seed, "files": files, "cases": cases_manifest(root)},
+        indent=1, sort_keys=True))
+
+
 def verify(root: Path) -> list[str]:
-    """Problems with a built testbed: files changed, missing or added since it was written."""
+    """Problems with a built testbed: corpus or case files changed, missing or added since it was written."""
     saved = root / "MANIFEST.json"
     if not saved.exists():
         return [f"{root} has no MANIFEST.json: not a built testbed (familiar-eval testbed build {root})"]
-    want = json.loads(saved.read_text())["files"]
+    data = json.loads(saved.read_text())
+    want = data["files"]
     have = manifest_of(root / "corpus")
     problems = [f"changed: {p}" for p in want if p in have and have[p] != want[p]]
     problems += [f"missing: {p}" for p in want if p not in have]
     problems += [f"unexpected: {p}" for p in have if p not in want]
+    if "cases" not in data:
+        # Built before case files were checksummed: nothing here can vouch for the questions, so say so
+        # rather than pass. Rebuilding (or `quick`, which rebuilds on any problem) writes the new form.
+        problems.append("MANIFEST.json does not checksum cases/, so the questions are unverified: rebuild the testbed")
+        return problems
+    want_cases, have_cases = data["cases"], cases_manifest(root)
+    problems += [f"changed: cases/{p}" for p in want_cases if p in have_cases and have_cases[p] != want_cases[p]]
+    problems += [f"missing: cases/{p}" for p in want_cases if p not in have_cases]
+    problems += [f"unexpected: cases/{p}" for p in have_cases if p not in want_cases]
     return problems
 
 

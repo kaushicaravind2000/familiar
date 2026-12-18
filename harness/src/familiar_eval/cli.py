@@ -7,7 +7,7 @@
   familiar-eval run DIR --system …          run a system on a testbed; writes trace.json and report.json
   familiar-eval score TRACE DIR             score a saved trace again (no model is run)
   familiar-eval compare A.json B.json       is B better than A, or can't we tell?  (--html FILE for a page)
-  familiar-eval gate A.json B.json          exit 1 only if B is clearly worse than A (for CI)
+  familiar-eval gate A.json B.json          exit 1 if B is clearly worse than A, or not comparable (for CI)
   familiar-eval show REPORT.json            print a report
   familiar-eval report REPORT.json -o F     a self-contained HTML report (--baseline A.json adds the comparison)
   familiar-eval init FOLDER                 a starter cases file for your own files
@@ -114,7 +114,7 @@ def cmd_run(a: argparse.Namespace) -> int:
 
 def cmd_score(a: argparse.Namespace) -> int:
     trace = load_trace(Path(a.trace))
-    scored = score(trace, _suite(a))
+    scored = score(trace, _suite(a), verify_digest=not a.no_verify)
     out = Path(a.out) if a.out else Path(a.trace).with_name("report.json")
     rpt.save_report(scored, out)
     out.with_suffix(".html").write_text(html_report.render(scored))
@@ -134,8 +134,16 @@ def cmd_compare(a: argparse.Namespace) -> int:
 
 
 def cmd_gate(a: argparse.Namespace) -> int:
-    """For CI: fail only when the candidate is clearly worse (the interval excludes zero), never on noise."""
+    """For CI: fail when the candidate is clearly worse (the interval excludes zero), never on noise — and fail
+    closed when there is nothing to judge by. A gate that passes on no comparable cases, or on runs of
+    different suites, is worse than no gate: it looks like evidence and isn't."""
     base, cand = rpt.load_report(a.baseline), rpt.load_report(a.candidate)
+    base_digest = base.meta.get("suite", {}).get("digest")
+    cand_digest = cand.meta.get("suite", {}).get("digest")
+    if base_digest != cand_digest:
+        print(f"GATE FAILED: the two runs used different suites (digests {base_digest} and {cand_digest}), "
+              "so they are not comparable; re-run or re-score the baseline on the candidate's suite")
+        return 1
     c = rpt.compare(base, cand, by_tag=False)
     verdicts = [("search", v) for g, m, v in c.search if g == "all" and m == a.metric] + ([("ask", c.ask)] if c.ask else [])
     worse = [(n, v) for n, v in verdicts if v.label == "worse"]
@@ -143,6 +151,10 @@ def cmd_gate(a: argparse.Namespace) -> int:
         print(f"{n}: {v}")
     for note in c.notes:
         print(f"note: {note}")
+    if not verdicts:
+        print("GATE FAILED: no comparable cases (the reports share no scored search cases or Ask turns), "
+              "so there is no evidence the candidate is not worse")
+        return 1
     if worse:
         print("GATE FAILED: clearly worse than the baseline")
         return 1
@@ -255,7 +267,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("trace")
     s.add_argument("dir", nargs="?", default=DEFAULT_TESTBED)
     s.add_argument("--out")
-    s.add_argument("--no-verify", action="store_true")
+    s.add_argument("--no-verify", action="store_true",
+                   help="score even if the testbed changed or the trace was recorded on a different suite digest")
     s.add_argument("--corpus")
     s.add_argument("--cases")
     s.add_argument("--conversations")
@@ -268,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--html", metavar="FILE", help="also write a self-contained HTML page")
     c.set_defaults(run=cmd_compare)
 
-    g = sub.add_parser("gate", help="exit 1 only if the candidate is clearly worse than the baseline")
+    g = sub.add_parser("gate", help="exit 1 if the candidate is clearly worse than the baseline, or the runs are not comparable")
     g.add_argument("baseline")
     g.add_argument("candidate")
     g.add_argument("--metric", default="reciprocal_rank", choices=list(rpt.SEARCH_METRICS))

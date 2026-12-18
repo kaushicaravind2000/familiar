@@ -61,7 +61,7 @@ Verdict: BETTER  —  MRR (all, 16 cases): +0.141 (95% interval +0.047 to +0.239
 | `score TRACE DIR` | score a saved trace again, without running any model |
 | `compare A B` | paired, clustered comparison with a verdict |
 | `show REPORT` / `report REPORT -o F.html` | print a report / write a self-contained HTML page (`--baseline A.json` adds the comparison) |
-| `gate A B` | for CI: exit 1 only if B is *clearly* worse than A, never on noise |
+| `gate A B` | for CI: exit 1 if B is *clearly* worse than A (never on noise), or if the runs aren't comparable (different suite digests, or no cases in common) |
 | `init FOLDER` | a starter cases file for your own files; fill in the questions, then `run --corpus FOLDER --cases FILE` |
 | `fetch REPO… --out DIR` | download Hugging Face datasets, pinned to a commit and checksummed |
 | `from-beir SRC OUT` | turn a BEIR-format retrieval dataset (SciFact, NFCorpus…) into a testbed |
@@ -72,8 +72,10 @@ Verdict: BETTER  —  MRR (all, 16 cases): +0.141 (95% interval +0.047 to +0.239
 - **trace.json**: every raw answer. Scoring is separate from running, so a trace can be re-scored after a rule changes.
 - **report.json**: metadata (system, model names and settings, testbed digest, git commit, platform) and a score per
   case. `schema_version` is checked on load.
-- The testbed has a `MANIFEST.json` of checksums; `run` refuses a folder that has changed, because scores from different
-  files can't be compared. A seed picks the facts: the same seed gives the same bytes.
+- The testbed has a `MANIFEST.json` of checksums over the corpus *and* the case files; `run` refuses a folder that
+  has changed, because scores from different files or different questions can't be compared. The suite digest in a
+  report covers both too, and `score` refuses a trace recorded on a different digest (`--no-verify` overrides).
+  A seed picks the facts: the same seed gives the same bytes.
 
 ## Other things to test
 

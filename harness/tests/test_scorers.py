@@ -64,11 +64,24 @@ def test_margin_is_best_right_minus_best_wrong():
     assert s.margin == pytest.approx(0.2)
 
 
-def test_unsupported_and_errors_are_not_misses():
+def test_unsupported_is_not_a_miss_but_an_error_is():
     s = score_search(SearchCase("q", ["a"], "image"), SearchTrace("q", [], unsupported=True))
-    assert s.unsupported and not s.scored
+    assert s.unsupported and not s.scored and s.error is None
     s = score_search(SearchCase("q", ["a"], "t"), SearchTrace("q", [], error="boom"))
-    assert s.unsupported and not s.scored
+    assert not s.unsupported and s.scored and s.error == "boom"     # a crash scores zero, it is not left out
+    assert s.reciprocal_rank == 0 and s.recall5 == 0 and s.ndcg10 == 0 and s.ranks == []
+
+
+def test_the_same_file_twice_is_one_right_answer_not_two():
+    # Regression: expected [a, b], hits [a, a, a] used to give recall@5 = 1.5 and nDCG@10 = 1.307.
+    s = score_search(SearchCase("q", ["a.txt", "b.txt"], "t"), trace("a.txt", "a.txt", "a.txt"))
+    assert s.ranks == [1]
+    assert s.recall5 == 0.5 and s.recall10 == 0.5
+    assert s.ndcg10 == pytest.approx(1 / (1 + 1 / math.log2(3))) and s.ndcg10 <= 1
+    assert s.top == ["a.txt"]
+    # Duplicates of a wrong file don't push the right one down either: ranks are over distinct files.
+    s = score_search(SearchCase("q", ["a"], "t"), trace("x", "x", "x", "a"))
+    assert s.ranks == [2] and s.reciprocal_rank == 0.5
 
 
 def answer(text, cited=(), **kw):
@@ -109,4 +122,11 @@ def test_a_repeated_answer_is_wrong_even_when_it_contains_the_facts():
 
 def test_unsupported_ask():
     s = score_ask(Turn("q", facts=[["x"]]), AskTrace("c", 0, "q", "", unsupported=True))
-    assert s.unsupported and not s.scored
+    assert s.unsupported and not s.scored and s.error is None
+
+
+def test_an_ask_error_is_a_wrong_answer_not_an_unsupported_one():
+    turn = Turn("q", facts=[["x"]], gold=["docs/a.txt"])
+    s = score_ask(turn, AskTrace("c", 0, "q", "", error="server fell over"))
+    assert not s.unsupported and s.scored and not s.correct
+    assert s.error == "server fell over" and s.cited_right is False

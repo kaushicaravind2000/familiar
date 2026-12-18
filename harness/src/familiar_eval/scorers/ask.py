@@ -26,6 +26,7 @@ class AskScore:
     seconds: float = 0.0
     unsupported: bool = False             # the system can't answer questions
     answer: str = ""
+    error: str | None = None              # the system failed on this turn: scored wrong, not left out
 
     @property
     def scored(self) -> bool:
@@ -56,7 +57,12 @@ def refusal(text: str) -> bool:
 def score_ask(turn: Turn, trace: AskTrace, previous_answer: str | None = None) -> AskScore:
     base = dict(conversation=trace.conversation, index=trace.index, question=turn.q, seconds=trace.seconds,
                 answer=trace.answer)
-    if trace.unsupported or trace.error:
+    if trace.error:
+        # A crash is a wrong answer, not "can't answer": it stays in the accuracy. Only a system declaring
+        # Ask unsupported is left out.
+        cited = False if turn.gold and not turn.none else None
+        return AskScore(correct=False, cited_right=cited, error=trace.error, **base)
+    if trace.unsupported:
         return AskScore(correct=False, unsupported=True, **base)
     text = normalized(trace.answer)
     refused = refusal(trace.answer)

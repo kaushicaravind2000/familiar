@@ -125,8 +125,29 @@ def _base_conversation(cid: str) -> str:
     return cid.split("#")[0]
 
 
-def score(trace: Trace, suite: Suite) -> Scored:
-    """Apply the scorers. `suite` supplies the cases (and, for recordings, the parts of each one)."""
+def _names(keys: list[str]) -> str:
+    shown = ", ".join(keys[:5])
+    return shown + (f", and {len(keys) - 5} more" if len(keys) > 5 else "")
+
+
+def score(trace: Trace, suite: Suite, verify_digest: bool = True) -> Scored:
+    """Apply the scorers. `suite` supplies the cases (and, for recordings, the parts of each one).
+
+    The trace must belong to this suite: if the digest recorded when it was run differs from the suite's, the
+    cases being scored against are not the cases that were asked, so refuse (like a schema-version mismatch)
+    rather than produce a report that looks comparable and isn't. `verify_digest=False` is the explicit way
+    past that, for a trace recorded before the digest covered the cases. Cases the trace lacks, or has that
+    the suite doesn't, are named in the report's warnings instead of silently dropped: a `--tags` run is a
+    legitimate partial trace, but its report should say it is partial."""
+    recorded = trace.meta.get("suite", {}).get("digest")
+    if verify_digest and recorded != suite.digest:
+        raise CaseError(f"this trace was recorded on suite digest {recorded}, but {suite.name} {suite.version} "
+                        f"here is {suite.digest}: the corpus or the cases differ, so scoring it against this "
+                        "suite would not mean what it looks like. Score it against the suite it was run on, "
+                        "or pass --no-verify if you know the difference does not matter.")
+    warnings = []
+    if not verify_digest and recorded != suite.digest:
+        warnings.append(f"scored without verifying the suite: trace digest {recorded}, suite digest {suite.digest}")
     segments = {}
     for p in suite.corpus.rglob("*.segments.json"):
         segments[p.relative_to(suite.corpus).as_posix()[: -len(".segments.json")]] = json.loads(p.read_text())
@@ -134,14 +155,38 @@ def score(trace: Trace, suite: Suite) -> Scored:
     for case in suite.search:
         if case.key in trace.search:
             s_scores.append(score_search(case, trace.search[case.key], segments))
+    case_keys = {c.key for c in suite.search}
+    missing = [c.key for c in suite.search if c.key not in trace.search]
+    extra = sorted(k for k in trace.search if k not in case_keys)
+    if missing:
+        warnings.append(f"the trace has no answer for {len(missing)} of {len(suite.search)} search cases "
+                        f"({_names(missing)}); they are left out of the scores, not counted as misses")
+    if extra:
+        warnings.append(f"the trace answers {len(extra)} search case(s) this suite does not have "
+                        f"({_names(extra)}); they are ignored")
     turns = {c.id: c.turns for c in suite.conversations}
     a_scores, last = [], {}
+    answered: set[tuple[str, int]] = set()
+    unknown: list[str] = []
     for t in trace.ask:
         conv = _base_conversation(t.conversation)
-        turn: Turn | None = turns.get(conv, [None] * (t.index + 1))[t.index] if conv in turns else None
+        turn: Turn | None = turns[conv][t.index] if conv in turns and 0 <= t.index < len(turns[conv]) else None
         if turn is None:
+            unknown.append(f"{t.conversation}#{t.index + 1}")
             continue
+        answered.add((conv, t.index))
         a = score_ask(turn, t, last.get(t.conversation))
         last[t.conversation] = t.answer
         a_scores.append(a)
-    return Scored(trace.meta, s_scores, a_scores)
+    missing_turns = [f"{c.id}#{i + 1}" for c in suite.conversations for i in range(len(c.turns))
+                     if (c.id, i) not in answered]
+    if missing_turns:
+        warnings.append(f"the trace has no answer for {len(missing_turns)} Ask turn(s) "
+                        f"({_names(missing_turns)}); they are left out of the scores, not counted as wrong")
+    if unknown:
+        warnings.append(f"the trace answers {len(unknown)} Ask turn(s) this suite does not have "
+                        f"({_names(unknown)}); they are ignored")
+    meta = dict(trace.meta)
+    if warnings:
+        meta["score_warnings"] = warnings
+    return Scored(meta, s_scores, a_scores)

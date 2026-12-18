@@ -31,6 +31,7 @@ class SearchScore:
     cluster: str = ""
     unsupported: bool = False
     top: list[str] = field(default_factory=list)
+    error: str | None = None          # the system failed on this case: scored as zero, not left out
 
     @property
     def scored(self) -> bool:
@@ -55,14 +56,27 @@ def located(hit: Hit, place: Place, window: float = AUDIO_WINDOW) -> bool:
 
 def score_search(case: SearchCase, trace: SearchTrace, segments: dict | None = None) -> SearchScore:
     cluster = case.cluster or case.key
-    if trace.unsupported or trace.error:
+    if trace.error:
+        # A crash is a failure, not "can't do this": it scores zero and stays in the averages. Only a system
+        # declaring the case unsupported is left out.
+        return SearchScore(case.key, case.tag, len(case.expect), [], ms=trace.ms, cluster=cluster,
+                           error=trace.error)
+    if trace.unsupported:
         return SearchScore(case.key, case.tag, len(case.expect), [], ms=trace.ms, cluster=cluster,
                            unsupported=True)
     wanted = case.wanted(segments)
-    paths = [h.path for h in trace.hits]
+    # One rank per file: the same file returned again (another page, chunk or window) is not another right
+    # answer, and counting it again pushed recall and nDCG above 1. Keep each file's first, best-ranked hit.
+    hits: list[Hit] = []
+    seen: set[str] = set()
+    for hit in trace.hits:
+        if hit.path not in seen:
+            seen.add(hit.path)
+            hits.append(hit)
+    paths = [h.path for h in hits]
     ranks: list[int] = []
     location: bool | None = None
-    for i, hit in enumerate(trace.hits):
+    for i, hit in enumerate(hits):
         if hit.path in wanted:
             ranks.append(i + 1)
             place = wanted[hit.path]
@@ -81,8 +95,8 @@ def score_search(case: SearchCase, trace: SearchTrace, segments: dict | None = N
     # With nothing expected the whole list is checked; otherwise only the first ten, which is what a person sees.
     seen = paths if not case.expect else paths[:10]
     absent_shown = [a for a in case.absent if a in seen]
-    best_right = next((h.score for h in trace.hits if h.path in wanted), 0.0)
-    best_wrong = next((h.score for h in trace.hits if h.path not in wanted), 0.0)
+    best_right = next((h.score for h in hits if h.path in wanted), 0.0)
+    best_wrong = next((h.score for h in hits if h.path not in wanted), 0.0)
     return SearchScore(
         key=case.key, tag=case.tag, expected_files=expected, ranks=ranks,
         recall1=recall(1), recall5=recall(5), recall10=recall(10),
