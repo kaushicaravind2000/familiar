@@ -87,6 +87,12 @@ def render(scored: Scored, comparison: tuple[Scored, Comparison] | None = None) 
         out.append(f"</table><p class=note>MRR {a.mean:.3f}, 95% interval {a.low:.3f} to {a.high:.3f} "
                    f"({a.n} cases in {a.clusters} independent groups; related cases are resampled together). "
                    f"Tags with few cases are descriptive only.</p></div>")
+    for w in scored.meta.get("score_warnings", []):
+        out.append(f"<p class=note>Warning: {e(w)}</p>")
+    errors = [s for s in scored.search if s.error] + [x for x in scored.ask if x.error]
+    if errors:
+        out.append(f"<p class=note>{len(errors)} case(s) failed with an error and were scored as zero, "
+                   "not left out.</p>")
     unsupported = [s for s in scored.search if s.unsupported]
     if unsupported:
         out.append(f"<p class=note>Not supported by this system and left out of the scores (not counted as misses): "
@@ -116,11 +122,13 @@ def render(scored: Scored, comparison: tuple[Scored, Comparison] | None = None) 
         for s in misses:
             what = f"first right answer at {s.ranks[0]}" if s.ranks else "no right answer in the results"
             extra = (", wrong page or moment" if s.location is False else "") + \
-                    (f", shows <code>{e(', '.join(s.absent_shown))}</code>" if s.absent_shown else "")
+                    (f", shows <code>{e(', '.join(s.absent_shown))}</code>" if s.absent_shown else "") + \
+                    (f", error: {e(s.error)}" if s.error else "")
             out.append(f"<div class=miss><span class=tag>{e(s.tag)}</span><b>{e(s.key)}</b>: {what}{extra}<br>"
                        f"<span class=note>top: {e(' | '.join(s.top) or '(nothing)')}</span></div>")
         for x in bad:
-            why = "repeated its last answer" if x.repeated else ("wrong" if not x.correct else "cited the wrong file")
+            why = (f"error: {x.error}" if x.error else
+                   "repeated its last answer" if x.repeated else ("wrong" if not x.correct else "cited the wrong file"))
             out.append(f"<div class=miss><span class=tag>ask</span><b>{e(x.conversation)}#{x.index + 1}</b> "
                        f"{e(x.question)}: {why}<br><span class=note>{e(x.answer[:300])}</span></div>")
         out.append("</div>")

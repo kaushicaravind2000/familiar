@@ -76,6 +76,7 @@ def summary(scored: Scored) -> str:
     models = ", ".join(f"{k}={v}" for k, v in sysd.items() if k in ("embed_model", "chat_model", "model") and v) or "no model"
     lines = [f"{m['label']}: {sysd['name']} ({models}) on {m['suite']['name']} {m['suite']['version']} "
              f"[{m['suite']['digest']}]", ""]
+    lines += [f"warning: {w}" for w in m.get("score_warnings", [])]
     rows = _search_rows(scored)
     unsupported = [s for s in scored.search if s.unsupported]
     checks = [s for s in scored.search if not s.scored and not s.unsupported]
@@ -101,6 +102,12 @@ def summary(scored: Scored) -> str:
                      "left out of the scores, not counted as misses")
     if checks:
         lines.append(f"{len(checks)} cases only check what must not appear")
+    errors = [s for s in scored.search if s.error] + [a for a in scored.ask if a.error]
+    if errors:
+        n_search = sum(1 for s in scored.search if s.error)
+        n_ask = len(errors) - n_search
+        parts = ([f"{n_search} search cases"] if n_search else []) + ([f"{n_ask} Ask turns"] if n_ask else [])
+        lines.append(f"errors: {' and '.join(parts)} failed with an error; scored as zero, not left out")
     ask = [a for a in scored.ask if a.scored]
     if ask:
         first = [a for a in ask if a.index == 0]
@@ -122,12 +129,13 @@ def summary(scored: Scored) -> str:
         for s in misses:
             rank = f"first right answer at {s.ranks[0]}" if s.ranks else "no right answer in the results"
             lines.append(f"  [{s.tag}] {s.key}: {rank}" + (", wrong page or moment" if s.location is False else "")
-                         + (f", shows {', '.join(s.absent_shown)}" if s.absent_shown else ""))
+                         + (f", shows {', '.join(s.absent_shown)}" if s.absent_shown else "")
+                         + (f", error: {s.error}" if s.error else ""))
             lines.append(f"      top: {' | '.join(s.top) or '(nothing)'}")
     bad = [a for a in ask if not a.correct or a.cited_right is False]
     for a in bad:
         lines.append(f"  [ask] {a.conversation}#{a.index + 1} {a.question!r}: "
-                     f"{'repeated the last answer' if a.repeated else ('wrong' if not a.correct else 'cited the wrong file')}"
+                     f"{f'error: {a.error}' if a.error else 'repeated the last answer' if a.repeated else ('wrong' if not a.correct else 'cited the wrong file')}"
                      f" — {a.answer[:140]!r}")
     return "\n".join(lines)
 
@@ -144,8 +152,8 @@ def compare(a: Scored, b: Scored, by_tag: bool = True) -> Comparison:
     """b against a (a is the baseline): paired by case, clustered, with a plain verdict for each metric."""
     notes = []
     if a.meta["suite"]["digest"] != b.meta["suite"]["digest"]:
-        notes.append("the two runs used different corpora (digests differ): only cases present in both are compared, "
-                     "and the comparison may not mean what you think")
+        notes.append("the two runs used different suites (digests differ, so the corpus or the cases changed): "
+                     "only cases present in both are compared, and the comparison may not mean what you think")
     old = {s.key: s for s in a.search if s.scored}
     pairs = [(old[s.key], s) for s in b.search if s.scored and s.key in old]
     out = []

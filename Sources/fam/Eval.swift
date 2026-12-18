@@ -130,8 +130,12 @@ func runEval(_ arguments: [String]) async throws {
             }
         }
         let started = Date()
-        let results = try await searcher.search(query.q)
+        let found = try await searcher.search(query.q)
         let milliseconds = Date().timeIntervalSince(started) * 1000
+        // One rank per file: the same file returned again (another page or chunk) is not another right
+        // answer, and counting it again pushed recall and nDCG above 1. Keep each file's first hit.
+        var seen = Set<String>()
+        let results = found.filter { seen.insert(relative($0.path)).inserted }
         let paths = results.map { relative($0.path) }
 
         var ranks: [Int] = []
