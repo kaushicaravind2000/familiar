@@ -205,6 +205,12 @@ NumPy arithmetic, keeps a separate copy of the 8-bit search, and measures how mu
 shortlist size. It also compares `--json` reports query by query, with 95% intervals, so a change can be told apart
 from noise. See [analysis/README.md](analysis/README.md).
 
+Health Mode evaluation: does a medical AI model help you find your own health records? We tested Google's
+EmbeddingGemma for Biomedicine against the general model on personal record search, independent TempMedBench data
+and medical images. Read the write-up at
+[kaushicaravind2000.github.io/familiar/health-mode-eval](https://kaushicaravind2000.github.io/familiar/health-mode-eval/)
+(source in [docs/health-mode-eval](docs/health-mode-eval/index.html)).
+
 ## When things go wrong
 
 - **A folder macOS won't open** (privacy settings): Settings lists it with a button to the Privacy settings; its files
